@@ -65,9 +65,11 @@ window.Smog = (function(){
     if (on && !reduced) this.loop();
   };
   Layer.prototype.applyHaze = function(){
-    var a = this.cur, col = tint(a), op = Math.max(0, Math.min(.35, (a-40)/280*.35));
-    this.haze.style.opacity = this.enabled ? op : 0;
-    this.haze.style.background = 'radial-gradient(ellipse at 50% 40%, rgba('+col+',.25) 0%, rgba('+col+',.85) 100%)';
+    var a = this.cur, col = tint(Math.round(a/10)*10), op = Math.max(0, Math.min(.35, (a-40)/280*.35));
+    // Only touch the DOM when the haze visibly changes (repainting a full-screen gradient every frame is expensive)
+    var o = (this.enabled ? op : 0).toFixed(2), bg = 'radial-gradient(ellipse at 50% 40%, rgba('+col+',.25) 0%, rgba('+col+',.85) 100%)';
+    if (o !== this._o){ this._o = o; this.haze.style.opacity = o; }
+    if (bg !== this._bg){ this._bg = bg; this.haze.style.background = bg; }
   };
   Layer.prototype.loop = function(){
     if (this.running) return; this.running = true; var self = this;
