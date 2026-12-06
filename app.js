@@ -89,6 +89,16 @@ function scaleHoodsToCity(cityId){
     d.live = true; d.estimated = true; state.data[h.id] = d;
   }});
 }
+// CAMS cells are ~10 km wide, so neighborhoods in one city often share a value.
+// Adjust by land use (industrial and old-city areas run hotter, green areas cleaner).
+var TYPE_FACTOR = { 'industrial':1.22, 'old-city':1.18, 'commercial':1.06, 'residential':1, 'green':0.86 };
+function localise(h){
+  var d = state.data[h.id], f = TYPE_FACTOR[h.type] || 1;
+  d.aqi = d.aqi.map(function(a){ return Math.min(500, Math.round(a*f)); });
+  d.pm25 = d.pm25.map(function(p){ return +(p*f).toFixed(1); });
+  d.pm10 = d.pm10.map(function(p){ return Math.round(p*f); });
+  d.estimated = true;
+}
 function loadLiveCities(){
   return fetchAQ(CITIES).then(function(arr){
     if (window.console && console.debug) console.debug('[SmogSense] Open-Meteo sample response', arr[0]);
@@ -103,7 +113,7 @@ function loadLiveHoods(cityIds){
   var list = HOODS.filter(function(h){ return cityIds.indexOf(h.cityId) >= 0 && !hoodFetched[h.cityId]; });
   if (!list.length) return;
   cityIds.forEach(function(id){ hoodFetched[id] = true; });
-  fetchAQ(list).then(function(arr){ list.forEach(function(h,i){ mergeLive(h.id, arr[i]); }); render(); }).catch(function(){ /* keep scaled estimate */ });
+  fetchAQ(list).then(function(arr){ list.forEach(function(h,i){ if (mergeLive(h.id, arr[i])) localise(h); }); render(); }).catch(function(){ /* keep scaled estimate */ });
 }
 
 /* ---------- 5. Map ---------- */
