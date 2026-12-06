@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>SmogSense · See what you breathe</title>
+<meta name="description" content="A live, zoomable smog map of Pakistan. City and neighborhood air quality, hour by hour.">
+<meta name="color-scheme" content="dark light">
+<link rel="icon" href="logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="window" id="window">
+
+  <!-- ===== Unified toolbar (traffic lights, title, tabs, search, status) ===== -->
+  <header class="toolbar">
+    <div class="traffic">
+      <button class="tl tl-close" id="tlClose" title="Close inspector (Esc)" aria-label="Close inspector"></button>
+      <button class="tl tl-min" id="tlMin" title="Reset to Pakistan (⌘0)" aria-label="Reset view"></button>
+      <button class="tl tl-max" id="tlMax" title="Full screen" aria-label="Full screen"></button>
+    </div>
+    <button class="icon-btn sidebar-toggle" id="sidebarToggle" title="Toggle filters (⌘\)" aria-label="Toggle filters">
+      <svg viewBox="0 0 20 20" width="18" height="18"><rect x="2.5" y="4" width="15" height="12" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.4"/><line x1="7.5" y1="4" x2="7.5" y2="16" stroke="currentColor" stroke-width="1.4"/></svg>
+    </button>
+    <div class="title">
+      <img src="logo.svg" alt="" width="22" height="22">
+      <div class="title-text"><strong>SmogSense</strong><span id="subtitle">Pakistan</span></div>
+    </div>
+
+    <div class="segmented tabs" role="tablist" id="tabs">
+      <button role="tab" data-view="map" class="on" title="Map (⌘1)">Map</button>
+      <button role="tab" data-view="rankings" title="Rankings (⌘2)">Rankings</button>
+      <button role="tab" data-view="roadmap" title="Roadmap (⌘3)">Roadmap</button>
+    </div>
+
+    <div class="toolbar-right">
+      <span class="status" id="status" title="Data source"><i></i><span>Loading</span></span>
+      <div class="search" id="searchWrap">
+        <svg viewBox="0 0 20 20" width="14" height="14" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5" fill="none" stroke="currentColor" stroke-width="1.6"/><line x1="12.6" y1="12.6" x2="17" y2="17" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+        <input id="search" type="search" placeholder="Search city or area" autocomplete="off" spellcheck="false" aria-label="Search">
+        <kbd>⌘K</kbd>
+        <ul class="results" id="results" role="listbox" hidden></ul>
+      </div>
+    </div>
+  </header>
+
+  <div class="body">
+    <!-- ===== Sidebar: filters ===== -->
+    <aside class="sidebar" id="sidebar" aria-label="Filters">
+      <div class="sheet-grabber"></div>
+      <div class="side-section">
+        <h6>Measure</h6>
+        <div class="segmented small" id="pollutant">
+          <button data-p="aqi" class="on">AQI</button><button data-p="pm25">PM2.5</button><button data-p="pm10">PM10</button>
+        </div>
+      </div>
+      <div class="side-section">
+        <h6>Categories</h6>
+        <ul class="cat-list" id="cats"></ul>
+      </div>
+      <div class="side-section">
+        <h6>Area type</h6>
+        <ul class="cat-list" id="types"></ul>
+      </div>
+      <div class="side-section">
+        <h6>Display</h6>
+        <label class="row-switch"><span>Smog effect</span><input type="checkbox" id="smogToggle" checked><i class="switch"></i></label>
+      </div>
+      <div class="side-section side-foot">
+        <button class="btn" id="resetFilters">Reset Filters</button>
+        <p class="credit">Data: Open-Meteo (CAMS). Map © OpenStreetMap contributors, © CARTO.<br>Built at Air Webathon ’26 · Air University, Islamabad</p>
+      </div>
+    </aside>
+
+    <!-- ===== Main content ===== -->
+    <main class="content">
+      <section class="view view-map on" id="view-map">
+        <div id="map"></div>
+        <div class="haze" id="haze"></div>
+        <div class="loading" id="loading"><span class="spinner"></span>Fetching air data…</div>
+        <div class="empty-hint" id="emptyHint" hidden>No areas match your filters. <button class="link" id="emptyReset">Reset</button></div>
+        <button class="btn mobile-filters" id="mobileFilters">Filters</button>
+
+        <!-- Legend -->
+        <div class="legend" id="legend"></div>
+
+        <!-- Inspector (detail panel) -->
+        <aside class="inspector" id="inspector" aria-label="Area details" hidden>
+          <div class="sheet-grabber"></div>
+          <div class="insp-head">
+            <div><h2 id="dName">—</h2><p id="dCity">—</p></div>
+            <button class="icon-btn" id="dClose" aria-label="Close (Esc)" title="Close (Esc)"><svg viewBox="0 0 20 20" width="14" height="14"><path d="M5 5l10 10M15 5L5 15" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
+          </div>
+          <div class="insp-scroll">
+            <div class="big">
+              <div class="big-num" id="dAqi">0</div>
+              <div class="big-meta">
+                <span class="cat-pill" id="dCat">—</span>
+                <span class="pm" id="dPm">—</span>
+                <span class="hour-note" id="dHour"></span>
+              </div>
+            </div>
+            <div class="card cig">
+              <div class="card-title">Breathing this air today <span class="info" tabindex="0" data-tip="Berkeley Earth rule of thumb: 22 µg/m³ of PM2.5 over 24 hours ≈ smoking one cigarette.">i</span></div>
+              <div class="cig-line">≈ <strong id="dCig">0</strong> cigarettes</div>
+              <div class="cig-row" id="dCigRow"></div>
+            </div>
+            <div class="card">
+              <div class="card-title">Next 24 hours <span class="best" id="dBest"></span></div>
+              <div id="dChart" class="chart"></div>
+            </div>
+            <div class="card">
+              <div class="card-title">What to do now</div>
+              <ul class="advice" id="dAdvice"></ul>
+            </div>
+            <div class="card compare" id="dCompare"></div>
+            <p class="source" id="dSource"></p>
+          </div>
+        </aside>
+      </section>
+
+      <section class="view view-rankings" id="view-rankings">
+        <div class="page">
+          <div class="page-head"><h1>Rankings</h1><p id="rankScope">Cities visible on the map</p></div>
+          <div class="rank-grid">
+            <div class="card"><div class="card-title">Most polluted</div><ol class="rank" id="rankWorst"></ol></div>
+            <div class="card"><div class="card-title">Cleanest</div><ol class="rank" id="rankBest"></ol></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="view view-roadmap" id="view-roadmap">
+        <div class="page">
+          <div class="page-head"><h1>Roadmap</h1><p>Where SmogSense goes after today.</p></div>
+          <div class="road" id="road"></div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- ===== Bottom bar: time slider ===== -->
+  <footer class="timebar">
+    <button class="play" id="play" title="Play / pause (Space)" aria-label="Play">
+      <svg class="i-play" viewBox="0 0 20 20" width="14" height="14"><path d="M6 4.5v11l9-5.5z" fill="currentColor"/></svg>
+      <svg class="i-pause" viewBox="0 0 20 20" width="14" height="14"><rect x="5" y="4.5" width="3.4" height="11" rx="1" fill="currentColor"/><rect x="11.6" y="4.5" width="3.4" height="11" rx="1" fill="currentColor"/></svg>
+    </button>
+    <span class="t-edge">00:00</span>
+    <div class="slider-wrap">
+      <svg class="spark" id="spark" preserveAspectRatio="none" viewBox="0 0 230 30"></svg>
+      <input type="range" id="hour" min="0" max="23" step="1" value="12" aria-label="Hour of day">
+      <output id="hourLabel" class="hour-label">Today 12:00</output>
+    </div>
+    <span class="t-edge">23:00</span>
+    <span class="kbd-hint"><kbd>←</kbd><kbd>→</kbd> hour · <kbd>Space</kbd> play</span>
+  </footer>
+</div>
+
+<!-- ===== Onboarding sheet ===== -->
+<div class="intro" id="intro">
+  <canvas id="introSmog"></canvas>
+  <div class="intro-card">
+    <img src="logo.svg" alt="" width="56" height="56">
+    <h1>SmogSense</h1>
+    <p class="tag">See what you breathe.</p>
+    <p class="lede">Pakistan has some of the dirtiest air on Earth. See yours, down to your neighborhood, hour by hour.</p>
+    <ul class="shortcuts">
+      <li><kbd>⌘K</kbd> Search any area</li>
+      <li><kbd>Space</kbd> Play the day</li>
+      <li><kbd>⌘1</kbd><kbd>⌘2</kbd><kbd>⌘3</kbd> Switch views</li>
+    </ul>
+    <button class="btn primary" id="introGo">Explore the Map <kbd>↵</kbd></button>
+  </div>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<div class="tip" id="tip" hidden></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="areas.js"></script>
+<script src="sample.js"></script>
+<script src="smog.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
