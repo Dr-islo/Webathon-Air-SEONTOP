@@ -121,10 +121,16 @@ var dark = !(window.matchMedia && matchMedia('(prefers-color-scheme: light)').ma
 var map = L.map('map', { zoomControl:false, minZoom:5, maxZoom:15, zoomSnap:0.5,
   maxBounds: L.latLngBounds([20.5, 57.5], [39.5, 81.5]), maxBoundsViscosity: 0.8 }).setView([30.0, 69.6], 5.5);
 L.control.zoom({ position:'bottomright' }).addTo(map);
-// Esri Canvas basemap (free, no API key). Dark or light to match the system appearance.
-L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_' + (dark ? 'Dark' : 'Light') + '_Gray_Base/MapServer/tile/{z}/{y}/{x}', {
+// Basemap: CARTO (with our key) and an automatic switch to Esri if CARTO tiles fail
+var CARTO_KEY = 'cb1_5lrc_1_df3f104fa323ae9c6ffb15bd';
+var esri = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_' + (dark ? 'Dark' : 'Light') + '_Gray_Base/MapServer/tile/{z}/{y}/{x}', {
   maxZoom:16, attribution:'Tiles © Esri, HERE, Garmin, © OpenStreetMap contributors · Data: Open-Meteo (CAMS)'
+});
+var carto = L.tileLayer('https://basemaps.cartocdn.com/rastertiles/' + (dark ? 'dark_all' : 'voyager') + '/{z}/{x}/{y}{r}.png?key=' + CARTO_KEY, {
+  maxZoom:19, attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors, © <a href="https://carto.com/attributions">CARTO</a> · Data: Open-Meteo (CAMS)'
 }).addTo(map);
+var tileErrors = 0;
+carto.on('tileerror', function(){ if (++tileErrors === 4 && map.hasLayer(carto)) { map.removeLayer(carto); esri.addTo(map); } });
 var smogCanvas = document.createElement('canvas'); smogCanvas.id = 'smog'; map.getContainer().appendChild(smogCanvas);
 var smog = window.Smog.create(smogCanvas, $('haze'));
 
