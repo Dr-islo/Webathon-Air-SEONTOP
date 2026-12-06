@@ -20,8 +20,8 @@ window.Smog = (function(){
     }
     return STOPS[STOPS.length-1][1];
   }
-  function countFor(aqi){ var n = 40 + (Math.min(Math.max(aqi,50),320)-50)/270*520; return Math.round(mobile ? n/2 : n); }
-  function dustFor(aqi){ var n = Math.max(0, (Math.min(aqi,350)-40)/310*260); return Math.round(mobile ? n/2 : n); }
+  function countFor(aqi){ var n = 40 + (Math.min(Math.max(aqi,50),320)-50)/270*260; return Math.round(mobile ? n/2 : n); }
+  function dustFor(aqi){ var n = Math.max(0, (Math.min(aqi,350)-40)/310*120); return Math.round(mobile ? n/2 : n); }
 
   function Layer(canvas, hazeEl){
     this.c = canvas; this.ctx = canvas.getContext('2d'); this.haze = hazeEl;
@@ -43,7 +43,7 @@ window.Smog = (function(){
     g.fillStyle = gr; g.fillRect(0,0,128,128); return s;
   };
   Layer.prototype.resize = function(){
-    var r = this.c.parentElement.getBoundingClientRect(), d = Math.min(window.devicePixelRatio||1, 1.5);
+    var r = this.c.parentElement.getBoundingClientRect(), d = 1; // 1x canvas: fog is soft anyway, and this keeps zooming smooth
     this.w = r.width; this.h = r.height; this.d = d;
     [this.c, this.fog].forEach(function(cv){ cv.width = r.width*d; cv.height = r.height*d; });
     this.c.style.width = r.width+'px'; this.c.style.height = r.height+'px';
@@ -75,6 +75,7 @@ window.Smog = (function(){
       if (document.hidden || !self.enabled) { self.running = false; return; }
       requestAnimationFrame(frame);
       if (t - self.last < 15) return; // ~60fps cap
+      if (self.frozen) { self.last = t; return; } // paused while the map zooms/pans (keeps it smooth)
       var dt = Math.min(3, (t - self.last)/16.7); self.last = t;
       // Ease toward the target AQI (~1.5s) and toward the pointer
       self.cur += (self.target - self.cur) * Math.min(1, .035*dt);
