@@ -290,3 +290,10 @@ input[type=range]:focus-visible::-webkit-slider-thumb{box-shadow:0 0 0 3px color
 @media (prefers-reduced-motion: reduce){
   *,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important}
 }
+
+/* Performance: lighter marker glow, and no glow / no transitions while the map is zooming or panning */
+.mk .b{box-shadow:0 0 0 1.5px rgba(255,255,255,.75),0 0 16px 3px var(--glow)}
+.mk.sel .b{box-shadow:0 0 0 2.5px #fff,0 0 0 5px var(--accent),0 0 16px 3px var(--glow)}
+.is-moving .mk .b{box-shadow:0 0 0 1.5px rgba(255,255,255,.75);transition:none}
+.is-moving .mk{transition:none}
+#smog{will-change:opacity;transform:translateZ(0)}
