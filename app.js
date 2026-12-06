@@ -119,7 +119,7 @@ function loadLiveHoods(cityIds){
 /* ---------- 5. Map ---------- */
 var dark = !(window.matchMedia && matchMedia('(prefers-color-scheme: light)').matches);
 var map = L.map('map', { zoomControl:false, minZoom:5, maxZoom:15, zoomSnap:0.5,
-  maxBounds: L.latLngBounds([20.5, 57.5], [39.5, 81.5]), maxBoundsViscosity: 0.8 }).setView([30.0, 69.6], 5.5);
+  maxBounds: L.latLngBounds([22.0, 59.0], [38.5, 80.0]), maxBoundsViscosity: 1 }).setView([30.0, 69.6], 5.5);
 L.control.zoom({ position:'bottomright' }).addTo(map);
 // Basemap: CARTO (with our key) and an automatic switch to Esri if CARTO tiles fail
 var CARTO_KEY = 'cb1_5lrc_1_df3f104fa323ae9c6ffb15bd';
@@ -131,17 +131,24 @@ var carto = L.tileLayer('https://basemaps.cartocdn.com/rastertiles/' + (dark ? '
 }).addTo(map);
 var tileErrors = 0;
 carto.on('tileerror', function(){ if (++tileErrors === 4 && map.hasLayer(carto)) { map.removeLayer(carto); esri.addTo(map); } });
+// ---- Show only Pakistan: dim everything outside its outline (soft-edged mask) ----
+var PK = [[25.05,61.6],[25.6,61.75],[26.3,62.3],[26.65,63.2],[27.2,63.3],[27.9,62.8],[28.25,62.75],[28.6,61.9],[29.4,61.0],[29.86,60.87],[29.55,62.5],[29.4,63.6],[29.5,64.5],[29.55,65.0],[29.95,66.25],[30.9,66.4],[31.3,67.0],[31.5,68.0],[31.8,68.6],[31.95,69.3],[32.6,69.25],[33.0,69.5],[33.4,70.0],[33.7,70.3],[33.95,69.9],[34.05,70.9],[34.5,71.1],[35.0,71.5],[35.6,71.6],[36.0,71.2],[36.5,71.5],[36.9,72.3],[37.0,73.7],[37.05,74.5],[36.85,75.3],[36.6,75.8],[36.0,76.2],[35.7,76.8],[35.5,77.8],[35.1,77.0],[34.65,76.6],[34.5,75.7],[34.6,74.8],[34.35,73.95],[33.95,74.0],[33.6,74.0],[33.15,74.3],[32.95,74.6],[32.5,74.75],[32.0,74.65],[31.6,74.6],[31.1,74.6],[30.8,74.0],[30.4,73.4],[29.9,73.4],[29.5,72.9],[29.0,72.3],[28.4,71.0],[27.8,70.6],[27.2,70.0],[26.6,70.2],[25.9,70.1],[25.4,70.65],[24.7,71.1],[24.3,70.6],[24.2,69.6],[24.3,68.8],[23.7,68.2],[23.7,67.5],[24.3,67.2],[24.8,66.7],[25.4,66.4],[25.4,65.5],[25.3,64.5],[25.2,63.5],[25.15,62.3]];
+L.polygon([[[-85,-179],[-85,179],[85,179],[85,-179]], PK], { className:'pk-mask', stroke:false, fillColor: dark ? '#0c0c0e' : '#ececef', fillOpacity: .88, interactive:false }).addTo(map);
+L.polygon(PK, { className:'pk-edge', fill:false, color: dark ? '#9fb4d9' : '#4a5a78', weight:1.4, opacity:.35, interactive:false }).addTo(map);
+
 var smogCanvas = document.createElement('canvas'); smogCanvas.id = 'smog'; map.getContainer().appendChild(smogCanvas);
 var smog = window.Smog.create(smogCanvas, $('haze'));
 
 // One marker per area (CSS divIcon, no images). Updated in place by render().
-var markers = {};
+var markers = {}, hoodIdx = {};
 Object.keys(AREA).forEach(function(id){
   var a = AREA[id];
+  var stagger = a.kind === 'hood' ? Math.min(350, (hoodIdx[a.cityId] = (hoodIdx[a.cityId]||0) + 1) * 35) : 0;
   var m = L.marker([a.lat, a.lng], { icon: L.divIcon({ className:'mk ' + a.kind, html:'<div class="b"></div><div class="lab">'+esc(a.name)+'</div>', iconSize:[0,0] }), keyboard:false });
   m.bindTooltip('', { className:'tt', direction:'top', offset:[0,-18], opacity:1 });
   m.on('click', function(){ select(id, true); });
   m.addTo(map); markers[id] = m;
+  if (m.getElement()) m.getElement().style.setProperty('--d', stagger + 'ms');
 });
 
 /* ---------- 6. Derived values ---------- */
@@ -181,14 +188,28 @@ function render(){
     el.classList.toggle('gone', tier === 0 || !ok);
     el.classList.toggle('half', tier > 0 && tier < 1 && ok);
     el.classList.toggle('sel', id === state.selectedId);
+    el.classList.toggle('pulse', aq > 150 && tier > 0 && ok);
+    el.classList.toggle('haz', aq > 300);
     markers[id].setZIndexOffset(a.kind === 'city' ? 1000 : aq);
     markers[id].setTooltipContent('<b>'+esc(a.name)+'</b>'+(a.kind==='hood'?' <span>· '+esc(a.city)+'</span>':'')+'<br>'+(p==='aqi'?'AQI '+v:(p==='pm25'?'PM2.5 ':'PM10 ')+v+' µg/m³')+' · <span>'+esc(c.name)+'</span>');
   });
   var vis = visibleIds();
   $('emptyHint').hidden = vis.length > 0 || state.view !== 'map';
   smog.setAqi(vis.length ? avg(vis.map(function(id){ return aqiAt(id); })) : 40);
+  updateSmogSources();
   renderStatus(); renderHourLabel(); renderSpark(vis); renderPanel(); renderRankings(vis); renderSidebar();
   $('subtitle').textContent = z >= 9.5 ? (nearestCity() || 'Pakistan') : 'Pakistan · ' + CITIES.length + ' cities';
+}
+// Feed the smog layer the on-screen position + AQI of every visible place (clouds pinned to the map)
+function updateSmogSources(){
+  var list = [], size = map.getSize();
+  Object.keys(AREA).forEach(function(id){
+    var a = AREA[id]; if (tierVisible(a) === 0 || !passes(id)) return;
+    var pt = map.latLngToContainerPoint([a.lat, a.lng]);
+    if (pt.x < -150 || pt.y < -150 || pt.x > size.x + 150 || pt.y > size.y + 150) return;
+    list.push({ x: pt.x, y: pt.y, aqi: aqiAt(id), kind: a.kind });
+  });
+  smog.setSources(list); smog.setZoom(map.getZoom());
 }
 function nearestCity(){ var c = map.getCenter(), best=null, bd=1e9; CITIES.forEach(function(x){ var d = Math.pow(x.lat-c.lat,2)+Math.pow(x.lng-c.lng,2); if (d<bd){bd=d;best=x;} }); return best && bd < 0.5 ? best.name : null; }
 
@@ -249,6 +270,7 @@ function renderPanel(){
   var big = p === 'aqi' ? aq : (p === 'pm25' ? Math.round(d.pm25[h]) : d.pm10[h]);
   var bc = catOf(big, p);
   $('dAqi').textContent = big; $('dAqi').style.color = bc.color === '#7e0023' ? '#d6336c' : (bc.color === '#8f3f97' ? '#b267c4' : bc.color);
+  var arc = $('dialArc'); if (arc){ arc.style.strokeDashoffset = (100 - Math.min(100, aq/500*100*1.6)).toFixed(1); arc.style.stroke = catOf(aq).color; }
   $('dCat').textContent = bc.name; $('dCat').style.background = bc.color; $('dCat').style.color = lightText(bc.color) ? '#fff' : '#111';
   $('dPm').textContent = (p==='aqi' ? '' : 'AQI ' + aq + ' · ') + 'PM2.5 ' + d.pm25[h].toFixed(1) + ' · PM10 ' + d.pm10[h] + ' µg/m³';
   $('dHour').textContent = UNITS[p] + ' at ' + pad(h);
@@ -302,12 +324,12 @@ function select(id, fly){
   setView('map');
   if (fly){
     var desk = window.innerWidth >= 900;
-    if (a.kind === 'city' && a.hasHoods && state.zoom < 10) map.flyTo([a.lat, a.lng], a.zoomTo, { duration:1.2 });
+    if (a.kind === 'city' && a.hasHoods && state.zoom < 10) map.flyTo([a.lat, a.lng], a.zoomTo, { duration:1.4, easeLinearity:.25 });
     else {
       var z = Math.max(state.zoom, a.kind === 'hood' ? 12 : 10);
       // offset the centre so the marker isn't hidden behind the inspector
       var pt = map.project([a.lat,a.lng], z).add([desk ? 170 : 0, desk ? 0 : map.getSize().y*0.28]);
-      map.flyTo(map.unproject(pt, z), z, { duration: map.getCenter().distanceTo([a.lat,a.lng]) > 50000 ? 1.2 : .6 });
+      map.flyTo(map.unproject(pt, z), z, { duration: map.getCenter().distanceTo([a.lat,a.lng]) > 50000 ? 1.4 : .6, easeLinearity:.25 });
     }
   }
   render();
@@ -318,6 +340,27 @@ function closePanel(){
   setTimeout(function(){ if (!state.selectedId){ insp.hidden = true; insp.classList.remove('closing'); } }, 220);
   render();
 }
+
+// Click / hover a bar in the 24h chart to jump the time slider there
+$('dChart').addEventListener('click', function(e){
+  var r = this.getBoundingClientRect(), h = Math.max(0, Math.min(23, Math.floor((e.clientX - r.left)/r.width*24)));
+  state.hour = h; render();
+});
+$('dChart').addEventListener('mousemove', function(e){
+  var id = state.selectedId; if (!id) return;
+  var r = this.getBoundingClientRect(), h = Math.max(0, Math.min(23, Math.floor((e.clientX - r.left)/r.width*24))), v = state.data[id].aqi[h];
+  var tip = $('tip'); tip.textContent = pad(h) + ' · AQI ' + v + ' · ' + catOf(v).name + ' (click to jump)'; tip.hidden = false;
+  tip.style.left = Math.min(window.innerWidth - 250, e.clientX + 12) + 'px'; tip.style.top = (e.clientY - 34) + 'px';
+});
+$('dChart').addEventListener('mouseleave', function(){ $('tip').hidden = true; });
+
+// AQI dial: a ring gauge around the big number (0 to 500)
+(function(){
+  var big = document.querySelector('.big'), num = $('dAqi'), dial = document.createElement('div');
+  dial.className = 'dial';
+  dial.innerHTML = '<svg viewBox="0 0 120 120"><circle class="dial-track" cx="60" cy="60" r="52"/><circle class="dial-arc" id="dialArc" cx="60" cy="60" r="52" pathLength="100"/></svg>';
+  big.insertBefore(dial, num); dial.appendChild(num);
+})();
 
 /* ---------- 9. Rankings ---------- */
 function renderRankings(vis){
@@ -449,6 +492,8 @@ document.addEventListener('keydown', function(e){
 document.addEventListener('mouseover', function(e){ var t = e.target.closest && e.target.closest('[data-tip]'), tip = $('tip'); if (!t){ tip.hidden = true; return; } var r = t.getBoundingClientRect(); tip.textContent = t.dataset.tip; tip.hidden = false; tip.style.left = Math.max(8, Math.min(window.innerWidth-250, r.left-110)) + 'px'; tip.style.top = (r.bottom+6) + 'px'; });
 
 /* ---------- 16. Map events ---------- */
+map.on('move zoom', updateSmogSources);
+map.on('zoomstart', function(){ smog.pulse(); });
 map.on('zoomend moveend', function(){
   state.zoom = map.getZoom(); render();
   if (state.zoom >= 9){ var b = map.getBounds(); loadLiveHoods(CITIES.filter(function(c){ return c.hasHoods && b.contains([c.lat,c.lng]); }).map(function(c){ return c.id; })); }
