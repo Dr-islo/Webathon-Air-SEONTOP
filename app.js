@@ -133,6 +133,9 @@ var tileErrors = 0;
 carto.on('tileerror', function(){ if (++tileErrors === 4 && map.hasLayer(carto)) { map.removeLayer(carto); esri.addTo(map); } });
 var smogCanvas = document.createElement('canvas'); smogCanvas.id = 'smog'; map.getContainer().appendChild(smogCanvas);
 var smog = window.Smog.create(smogCanvas, $('haze'));
+// Performance: pause the smog canvas and drop the heavy marker glow while the map is zooming or panning
+map.on('zoomstart movestart', function(){ smog.frozen = true; map.getContainer().classList.add('is-moving'); });
+map.on('zoomend moveend', function(){ smog.frozen = false; map.getContainer().classList.remove('is-moving'); });
 
 // One marker per area (CSS divIcon, no images). Updated in place by render().
 var markers = {};
