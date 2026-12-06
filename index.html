@@ -8,7 +8,10 @@
 <meta name="color-scheme" content="dark light">
 <link rel="icon" href="logo.svg" type="image/svg+xml">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
-<link rel="stylesheet" href="styles.css">
+<meta http-equiv="Cache-Control" content="no-cache">
+<!-- Cache-busting: local CSS/JS get a version that changes every minute, so a new push shows up on a normal reload -->
+<script>window.ASSET_V = Math.floor(Date.now() / 60000); document.write('<link rel="stylesheet" href="styles.css?v=' + window.ASSET_V + '">');</script>
+<noscript><link rel="stylesheet" href="styles.css"></noscript>
 </head>
 <body>
 <div class="window" id="window">
@@ -177,9 +180,6 @@
 <div class="tip" id="tip" hidden></div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
-<script src="areas.js"></script>
-<script src="sample.js"></script>
-<script src="smog.js"></script>
-<script src="app.js"></script>
+<script>['areas.js','sample.js','smog.js','app.js'].forEach(function(f){ document.write('<script src="' + f + '?v=' + window.ASSET_V + '"><\/script>'); });</script>
 </body>
 </html>
